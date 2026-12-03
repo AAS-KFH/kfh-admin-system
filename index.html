@@ -211,7 +211,7 @@ const D=id=>DEPTS.find(d=>d.id===id);
 const CAD={daily:'يومي',weekly:'أسبوعي',monthly:'شهري',registry:'سجل'};
 
 /* ================= state ================= */
-const S={entries:[],fus:[],audit:[],meta:{}};let me=null,canWrite=false,isAdmin=false,myDept=null,loaded=false,names={};
+const S={entries:[],fus:[],audit:[],weekly:[],meta:{}};let me=null,canWrite=false,isAdmin=false,myDept=null,loaded=false,names={};
 const REV=['معلق','قيد المراجعة','معتمد','يحتاج استكمال'];const REVC={'معلق':'p-n','قيد المراجعة':'p-warn','معتمد':'p-ok','يحتاج استكمال':'p-bad'};
 let view='home',tab={},purch=null;
 const ofDept=id=>S.entries.filter(e=>e.dept===id);
@@ -354,15 +354,16 @@ function viewHome(){
           <button>إضافة متابعة</button></form></div>
       <div class="panel" id="dbPanel"><h3>قاعدة البيانات</h3><p class="note">كل إدارة تحفظ بياناتها بزر الحفظ في صفحتها، وتُكتب مباشرة في ملف Google Sheets المعتمد: كل مؤشر في «التقارير اليومية»، وكل عملية في «سجل العمليات». أسماء المرضى وتوقيعاتهم لا تُنقل التزاماً ببند الخصوصية.</p>
         <div class="sl"><span>السجلات المحفوظة</span><b id="dbN">—</b></div><div class="sl"><span>بانتظار مراجعتك</span><b id="dbP">—</b></div><div class="sl"><span>آخر حفظ</span><b id="dbL">—</b></div>
-        <div class="sl"><span>الملخص الأسبوعي والشهري</span><b><span class="pill p-n" id="gsState">—</span></b></div><div class="sl"><span>آخر تحديث للملخصات</span><b id="gsLast">—</b></div>
-        <div class="actions"><button type="button" id="gsBtn">تحديث الملخصات الآن</button><a href="${GSURL}" target="_blank" rel="noopener">فتح قاعدة البيانات في Google Sheets</a></div><p class="msg" id="gsMsg"></p></div>
+        <div class="sl"><span>التقرير الأسبوعي (كل أربعاء 10 م)</span><b id="wkLast">—</b></div>
+        <div class="sl"><span>الملخص الشهري</span><b><span class="pill p-n" id="gsState">—</span></b></div><div class="sl"><span>آخر تحديث للملخصات</span><b id="gsLast">—</b></div>
+        <div class="actions"><button type="button" id="wkBtn">إعداد التقارير الأسبوعية الآن</button><button type="button" class="l" id="gsBtn">تحديث الملخص الشهري</button><a href="${GSURL}" target="_blank" rel="noopener">فتح قاعدة البيانات في Google Sheets</a></div><p class="msg" id="gsMsg"></p><p class="msg" id="wkMsg"></p></div>
     </div>
   </section>`;
   $('#fFu').onsubmit=e=>{e.preventDefault();const f=e.target,t=f.elements.namedItem('title').value.trim();if(!t)return;
     call('addFu',{fu:{dept:f.elements.namedItem('dept').value,title:t}}).then(ok=>{if(ok)f.elements.namedItem('title').value=''})};
   $('#fus').onclick=e=>{const b=e.target.closest('[data-done]');if(b)call('closeFu',{id:b.dataset.done});
     const w=e.target.closest('[data-wdone]');if(w)workDone(w.dataset.wdone)};
-  $('#gsBtn').onclick=()=>rebuild(true);
+  $('#gsBtn').onclick=()=>rebuild(true);$('#wkBtn').onclick=e=>weeklyNow($('#wkMsg'),e.currentTarget);
   fillHome();
 }
 function fillHome(){
@@ -387,7 +388,7 @@ function fillHome(){
 function viewDept(d){
   view='d-'+d.id;
   if(d.cad==='registry')return viewPurch(d);
-  const tabs=[...d.forms.map(f=>[f.id,f.t]),['sum','ملخص الفترة والتصدير']];
+  const tabs=[...d.forms.map(f=>[f.id,f.t]),['weekly','التقارير الأسبوعية'],['sum','ملخص الفترة والتصدير']];
   const cur=tab[d.id]&&tabs.some(t=>t[0]===tab[d.id])?tab[d.id]:tabs[0][0];
   app.innerHTML=`
   <div class="shead"><div><h2>${esc(d.name)}</h2><span>${esc(d.sub)} · الرفع ${CAD[d.cad]}</span></div><span id="dSt"></span></div>
@@ -402,6 +403,11 @@ function viewDept(d){
     </form>
     <h3 style="margin-top:22px">السجل</h3><div class="scroll"><table class="stack-t"><thead><tr><th>التاريخ</th><th>الملخص</th><th>المراجعة</th><th></th></tr></thead><tbody data-rec="${form.id}"></tbody></table></div>
   </section>`).join('')}
+  <section class="panel" data-pane="weekly" ${cur==='weekly'?'':'hidden'}>
+    <h3>التقارير الأسبوعية</h3><p class="note">يُعدّ تقرير الإدارة تلقائياً كل أربعاء الساعة 10 مساءً، ويجمع تسجيلات الأسبوع من الخميس إلى الأربعاء، ويُحفظ في ورقة «الملخص الأسبوعي».</p>
+    ${isAdmin?'<div class="actions"><button type="button" data-weeknow>إعداد تقرير هذا الأسبوع الآن</button><p class="msg" id="wkMsg"></p></div>':''}
+    <div id="dWeekly" style="margin-top:12px"></div>
+  </section>
   <section class="panel" data-pane="sum" ${cur==='sum'?'':'hidden'}>
     <h3>ملخص الفترة</h3>${periodHTML('dp')}
     <div class="sumgrid" style="margin-top:12px"><div id="dSum"></div><div><p class="note">تصدير تسجيلات الفترة بصيغة CSV تفتح في Excel.</p><div class="actions">${d.forms.map(f=>`<button type="button" class="l" data-csv="${f.id}">تصدير ${esc(f.t)}</button>`).join('')}</div><p class="msg" id="csvMsg"></p></div></div>
@@ -433,6 +439,7 @@ function viewDept(d){
     const ed=e.target.closest('[data-edit]');if(ed){const en=S.entries.find(x=>x.id===ed.dataset.edit);if(!en)return;const form=d.forms.find(f=>f.id===en.form);if(!form)return;const fm=app.querySelector(`[data-form="${form.id}"]`);
       fill(fm,form,en.v);fm.elements.namedItem('__date').value=en.date;fm.dataset.edit=form.key==='rand'?en.id:'';note(fm,'');fm.querySelector('[data-exist]').textContent='تعدّل الآن تسجيلاً سابقاً. الحفظ سيحدّثه.';fm.querySelector('[data-exist]').classList.add('on');fm.scrollIntoView({behavior:'smooth'})}
     const c=e.target.closest('[data-csv]');if(c)exportCSV(d,d.forms.find(f=>f.id===c.dataset.csv));
+    if(e.target.closest('[data-weeknow]'))weeklyNow($('#wkMsg'),e.target.closest('[data-weeknow]'));
   };
   app.onchange=e=>{const s=e.target.closest('[data-rev]');if(s)review(d,s.dataset.rev,s.value)};
   wirePeriod('dp',()=>fillDeptSum(d));
@@ -460,7 +467,22 @@ function fillDept(d){
     fm.querySelector('button:not([type])').disabled=!canWrite;
   }
   fillDeptSum(d);
+  fillWeekly(d);
 }
+function weekCard(w,withName){
+  const sum=String(w.summary||'').split('\n').filter(Boolean),hi=String(w.highlights||'').split('\n').filter(Boolean);
+  return `<div class="panel" style="margin-bottom:10px"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:baseline">
+    <h3 style="margin:0">${withName?esc(w.name)+' · ':''}الأسبوع ${esc(fmtD(w.start))} – ${esc(fmtD(w.end))}</h3><span class="pill ${/^0 من|لم يُرفع|لا يوجد/.test(w.status)?'p-bad':'p-n'}">${esc(w.status)}</span></div>
+    <div class="sl"><span>عدد التسجيلات</span><b>${esc(w.n)}</b></div><div class="sl"><span>عدد الملاحظات</span><b>${esc(w.notes)}</b></div>
+    ${sum.length?`<p class="note" style="margin:10px 0 4px">ملخص الأسبوع</p>${sum.map(x=>{const i=x.indexOf(': ');return i>0&&!/^(الأحد|الاثنين|الثلاثاء|الأربعاء|الخميس|الجمعة|السبت)/.test(x)?x.split('؛ ').map(y=>{const j=y.lastIndexOf(': ');return `<div class="sl"><span>${esc(y.slice(0,j))}</span><b>${esc(y.slice(j+2))}</b></div>`}).join(''):`<div class="sl"><span>${esc(x)}</span></div>`}).join('')}`:''}
+    ${hi.length?`<p class="note" style="margin:10px 0 4px">أبرز الملاحظات</p>${hi.map(x=>`<div class="sl"><span>${esc(x)}</span></div>`).join('')}`:''}</div>`;
+}
+function fillWeekly(d){const el=$('#dWeekly');if(!el)return;
+  const W=S.weekly.filter(w=>w.code===d.code).sort((a,b)=>b.start.localeCompare(a.start));
+  el.innerHTML=W.length?W.slice(0,12).map(w=>weekCard(w)).join(''):`<p class="note">${loaded?'لا توجد تقارير أسبوعية بعد. أول تقرير يُعدّ يوم الأربعاء القادم.':'جارٍ التحميل…'}</p>`}
+async function weeklyNow(msg,btn){if(!isAdmin)return;const say=(t,k)=>{if(msg){msg.textContent=t;msg.className='msg on '+(k||'n')}};
+  btn.disabled=true;say('جارٍ إعداد التقارير الأسبوعية لكل الإدارات…');
+  try{await api('weekly');await load();say('تم إعداد تقارير هذا الأسبوع وحفظها في «الملخص الأسبوعي».','ok')}catch(e){say(apiErr(e),'bad')}finally{btn.disabled=false}}
 function fillDeptSum(d){const [a,b]=getPeriod('dp');const L=summarize(d,a,b);
   $('#dSum').innerHTML=`<div class="sl"><span>الالتزام بالرفع</span><b>${esc(compliance(d,a,b))}</b></div>`+L.map(([k,x])=>`<div class="sl"><span>${esc(k)}</span><b>${esc(x)}</b></div>`).join('')}
 
@@ -481,9 +503,9 @@ function viewPurch(d){
 }
 
 /* ---- reports ---- */
-function periodHTML(p){return `<div class="period" id="${p}"><button type="button" class="l" data-p="day">اليوم</button><button type="button" class="l" data-p="week">هذا الأسبوع</button><button type="button" class="l" data-p="month">هذا الشهر</button><label>من<input type="date" data-from></label><label>إلى<input type="date" data-to></label></div>`}
+function periodHTML(p){return `<div class="period" id="${p}"><button type="button" class="l" data-p="day">اليوم</button><button type="button" class="l" data-p="week">هذا الأسبوع (من الخميس)</button><button type="button" class="l" data-p="month">هذا الشهر</button><label>من<input type="date" data-from></label><label>إلى<input type="date" data-to></label></div>`}
 function wirePeriod(p,cb){const el=$('#'+p),f=el.querySelector('[data-from]'),t=el.querySelector('[data-to]');
-  const set=k=>{const T=TODAY();t.value=T;if(k==='day')f.value=T;else if(k==='week'){const d=new Date(T+'T12:00:00');f.value=addD(T,-((d.getDay()+1)%7))}else f.value=T.slice(0,8)+'01';
+  const set=k=>{const T=TODAY();t.value=T;if(k==='day')f.value=T;else if(k==='week'){const d=new Date(T+'T12:00:00');f.value=addD(T,-((d.getDay()+3)%7))}else f.value=T.slice(0,8)+'01';
     el.querySelectorAll('[data-p]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.p===k));cb()};
   el.onclick=e=>{const b=e.target.closest('[data-p]');if(b)set(b.dataset.p)};f.onchange=t.onchange=()=>{if(f.value>t.value)[f.value,t.value]=[t.value,f.value];cb()};set('week')}
 const getPeriod=p=>{const el=$('#'+p);return [el.querySelector('[data-from]').value||TODAY(),el.querySelector('[data-to]').value||TODAY()]};
@@ -495,6 +517,7 @@ function viewReports(){
     <div class="panel"><h3>الالتزام برفع التقارير</h3><div class="scroll"><table class="stack-t"><thead><tr><th>الإدارة</th><th>الدورية</th><th>أيام/تقارير الرفع</th><th>آخر رفع</th></tr></thead><tbody id="rComp"></tbody></table></div>
       <div class="actions"><button type="button" class="l" id="rCsv">تصدير التقرير الموحد CSV</button><p class="msg" id="csvMsg"></p></div></div>
   </section>
+  <div class="shead"><h2>التقارير الأسبوعية لآخر أسبوع</h2><span>تُعدّ كل أربعاء، من الخميس إلى الأربعاء</span></div><div class="sumgrid" id="rWeek"></div>
   <div class="shead"><h2>ملخص الإدارات للفترة</h2></div><div class="sumgrid" id="rSum"></div>`;
   wirePeriod('rp',fillReports);
   $('#rCsv').onclick=()=>{const [a,b]=getPeriod('rp');const rows=[['الإدارة','البند','القيمة']];
@@ -502,7 +525,8 @@ function viewReports(){
     download(`التقرير_الموحد_${a}_${b}.csv`,rows)};
 }
 function fillReports(){
-  if(!$('#rp'))return;const [a,b]=getPeriod('rp');
+  if(!$('#rp'))return;
+  {const last=S.weekly.reduce((m,w)=>w.start>m?w.start:m,'');const W=S.weekly.filter(w=>w.start===last);$('#rWeek').innerHTML=W.length?W.map(w=>weekCard(w,true)).join(''):'<p class="note">لا توجد تقارير أسبوعية بعد.</p>'}const [a,b]=getPeriod('rp');
   $('#rComp').innerHTML=DEPTS.map(d=>{const s=status(d);return `<tr><td><a href="#d-${d.id}">${esc(d.name)}</a></td><td>${CAD[d.cad]}</td><td class="n">${esc(compliance(d,a,b))}</td><td>${d.cad==='registry'?'—':`<span class="pill ${s.cls}">${esc(s.last?fmtD(s.last):'لا يوجد')}</span>`}</td></tr>`}).join('');
   $('#rSum').innerHTML=DEPTS.filter(d=>d.cad!=='registry').map(d=>`<div class="panel"><h3><a href="#d-${d.id}">${esc(d.name)}</a></h3>${summarize(d,a,b).map(([k,x])=>`<div class="sl"><span>${esc(k)}</span><b>${esc(x)}</b></div>`).join('')}</div>`).join('');
 }
@@ -570,11 +594,11 @@ function buildSummaries(){
 let rebuilding=false;
 async function rebuild(manual){
   if(!isAdmin||rebuilding)return;const msg=$('#gsMsg'),btn=$('#gsBtn');const say=(t,k)=>{if(msg){msg.textContent=t;msg.className='msg on '+(k||'n')}};
-  rebuilding=true;if(btn)btn.disabled=true;if(manual)say('جارٍ تحديث الملخص الأسبوعي والشهري في Google Sheets…');
-  try{const T=buildSummaries();await api('rebuild',{weekly:T.weekly,monthly:T.monthly,stamp:dataStamp()});S.meta.stamp=dataStamp();S.meta.rebuiltAt='الآن';if(manual)say(`تم التحديث: ${N(T.weekly.length)} صف أسبوعي و${N(T.monthly.length)} صف شهري.`,'ok')}
+  rebuilding=true;if(btn)btn.disabled=true;if(manual)say('جارٍ تحديث الملخص الشهري في Google Sheets…');
+  try{const T=buildSummaries();await api('rebuild',{monthly:T.monthly,stamp:dataStamp()});S.meta.stamp=dataStamp();S.meta.rebuiltAt='الآن';if(manual)say(`تم تحديث الملخص الشهري: ${N(T.monthly.length)} صف.`,'ok')}
   catch(e){say(apiErr(e),'bad')}finally{rebuilding=false;if(btn)btn.disabled=false;fillGs()}
 }
-function fillGs(){const el=$('#gsLast');if(!el)return;el.textContent=S.meta.rebuiltAt||'لم يتم بعد';
+function fillGs(){const wk=$('#wkLast');if(wk)wk.textContent=S.meta.weeklyAt||'لم يُعدّ بعد';const el=$('#gsLast');if(!el)return;el.textContent=S.meta.rebuiltAt||'لم يتم بعد';
   const st=$('#gsState');if(st){const pend=loaded&&S.meta.stamp!==dataStamp();st.textContent=!S.meta.rebuiltAt?'بانتظار أول تحديث':pend?'توجد بيانات جديدة':'محدّثة';st.className='pill '+(!S.meta.rebuiltAt||pend?'p-warn':'p-ok')}}
 function flash(t){const b=$('#banner');b.innerHTML=`<p class="banner">${esc(t)}</p>`;setTimeout(()=>b.innerHTML='',5000)}
 
@@ -599,7 +623,7 @@ function audit(){}
 const ucode=e=>e.uid||(e.role==='ADMIN'?'U-ADMIN':'U-'+(D(e.dept)?.code||''));
 let loadTimer=0,autoRebuild=0;
 async function load(){
-  try{const j=await api('load');S.entries=j.entries||[];S.fus=(j.fus||[]).map(f=>({...f,by:f.uid}));S.audit=j.audit||[];S.meta=j.meta||{};loaded=true;refresh();
+  try{const j=await api('load');S.entries=j.entries||[];S.fus=(j.fus||[]).map(f=>({...f,by:f.uid}));S.audit=j.audit||[];S.weekly=j.weekly||[];S.meta=j.meta||{};loaded=true;refresh();
     if(isAdmin&&S.meta.stamp!==dataStamp()){clearTimeout(autoRebuild);autoRebuild=setTimeout(()=>rebuild(false),4000)}}
   catch(e){if(e.code==='setup'){app.innerHTML='<p class="banner">لم يُضبط رابط قاعدة البيانات بعد. ضع رابط تطبيق الويب من Apps Script في ملف config.js.</p>';return}if(session)flash(apiErr(e))}
 }
