@@ -166,7 +166,16 @@ const DEPTS=[
     brief:v=>{const r=v.r||[];return `${v.meal||'وجبة'} · ${v.section||''} · ممتاز ${r.filter(x=>x==='ممتاز').length} من ${r.filter(Boolean).length}`}}],
   alerts:E=>{const L=inLast(E,'survey',7);const a=L.flatMap(e=>e.v.r||[]).filter(Boolean);if(a.length<16)return[];const m=a.filter(x=>x==='مقبول').length/a.length;
     return m>.25?[{lv:'warn',txt:`${Math.round(m*100)}٪ من تقييمات المرضى «مقبول» خلال آخر 7 أيام (${L.length} استطلاع)`}]:[]}},
-{id:'purchasing',no:'06',name:'إدارة المشتريات',sub:'سجل الأصول والأجهزة',cad:'registry',forms:[]},
+{id:'purchasing',no:'06',name:'إدارة المشتريات',sub:'سجل الأصول والأجهزة',cad:'asneeded',forms:[
+  {id:'asset',t:'إضافة أصل / جهاز',key:'rand',dl:'تاريخ الإدخال',f:[
+    {k:'assetNo',l:'رقم الأصل',t:'text',req:1},{k:'tag',l:'رقم البطاقة',t:'text'},
+    {k:'desc',l:'وصف الأصل',t:'text',req:1},{k:'cat',l:'التصنيف',t:'sel',opts:['معدات المختبرات والأجهزة','معدات طبية','أثاث','أجهزة تقنية المعلومات','أخرى']},
+    {k:'maker',l:'الشركة المصنّعة',t:'text'},{k:'serial',l:'الرقم التسلسلي',t:'text'},{k:'model',l:'الموديل',t:'text'},
+    {k:'inService',l:'تاريخ التشغيل',t:'date'},{k:'cost',l:'التكلفة (ريال)',s:'التكلفة',t:'int',dec:1},
+    {k:'inUse',l:'الحالة',t:'sel',opts:['مستخدم (In Use)','غير مستخدم']},{k:'newUsed',l:'جديد / مستعمل',t:'sel',opts:['جديد','مستعمل']},
+    {k:'location',l:'الموقع',t:'sel',opts:['مستشفى الملك فهد بالباحة','مستشفى القرى','أخرى']},{k:'life',l:'العمر الافتراضي (بالأشهر)',s:'العمر الافتراضي',t:'int'},
+    {k:'charity',l:'خيري',t:'sel',opts:['نعم','لا']},{k:'notes',l:'ملاحظات',t:'area'}],
+    brief:v=>[v.assetNo,v.desc,v.maker,v.cost!=null?N(v.cost)+' ريال':''].filter(Boolean).join(' · ')}]},
 {id:'laundry',no:'07',name:'إدارة المغسلة',sub:'الإنتاج · المعدات · الصيانة',cad:'daily',forms:[
   {id:'daily',t:'التسجيل اليومي للإنتاج',key:'date',f:[{...STAFF,req:1},{k:'q',l:'كميات الغسيل حسب الأصناف',t:'grid',rows:LCATS,cols:[{k:'q',l:'الكمية اليوم',t:'int'}]}],
     brief:v=>`إجمالي غسيل اليوم ${N((v.q||[]).reduce((s,x)=>s+(x.q||0),0))} قطعة`,
@@ -208,7 +217,8 @@ const DEPTS=[
 ];
 DEPTS.forEach((d,i)=>d.code='D'+String(i+1).padStart(2,'0'));
 const D=id=>DEPTS.find(d=>d.id===id);
-const CAD={daily:'يومي',weekly:'أسبوعي',monthly:'شهري',registry:'سجل'};
+const CAD={daily:'يومي',weekly:'أسبوعي',monthly:'شهري',registry:'سجل',asneeded:'حسب الحاجة'};
+const tracked=d=>['daily','weekly','monthly'].includes(d.cad);
 
 /* ================= state ================= */
 const S={entries:[],fus:[],audit:[],weekly:[],meta:{}};let me=null,canWrite=false,isAdmin=false,myDept=null,loaded=false,names={};
@@ -218,6 +228,7 @@ const ofDept=id=>S.entries.filter(e=>e.dept===id);
 
 function status(d){
   if(d.cad==='registry')return {ok:null,cls:'p-n',txt:'سجل مرجعي'};
+  if(d.cad==='asneeded'){const l=ofDept(d.id).reduce((m,e)=>e.date>m?e.date:m,'');return {ok:null,last:l,cls:'p-n',txt:l?'آخر إضافة '+fmtD(l):'لا توجد إضافات بعد'}}
   const E=ofDept(d.id),last=E.reduce((m,e)=>e.date>m?e.date:m,'');const t=TODAY();
   const lim={daily:0,weekly:7,monthly:31}[d.cad];
   const ok=!!last&&diff(last,t)<=lim&&last<=t;
@@ -240,8 +251,9 @@ function openItems(){
 function fieldHTML(f){
   const lab=`${esc(f.l)}${f.req?' <b class="req">*</b>':''}`;
   switch(f.t){
-    case 'int':return `<div class="box"><label class="fld"><span>${lab}</span><input name="${f.k}" type="number" min="0" step="1" inputmode="numeric"></label>${f.note?`<label class="fld"><span>ملاحظات</span><textarea name="${f.k}Note" rows="2" placeholder="أضف الملاحظات إن وجدت"></textarea></label>`:''}</div>`;
-    case 'text':return `<label class="fld"><span>${lab}</span><input name="${f.k}" maxlength="200" placeholder="${esc(f.ph||'')}"></label>`;
+    case 'int':if(!f.note)return `<label class="fld"><span>${lab}</span><input name="${f.k}" type="number" min="0" step="${f.dec?'any':'1'}" inputmode="${f.dec?'decimal':'numeric'}"></label>`;
+      return `<div class="box"><label class="fld"><span>${lab}</span><input name="${f.k}" type="number" min="0" step="${f.dec?'any':'1'}" inputmode="${f.dec?'decimal':'numeric'}"></label>${f.note?`<label class="fld"><span>ملاحظات</span><textarea name="${f.k}Note" rows="2" placeholder="أضف الملاحظات إن وجدت"></textarea></label>`:''}</div>`;
+    case 'text':case 'date':return `<label class="fld"><span>${lab}</span><input name="${f.k}" ${f.t==='date'?'type="date"':'maxlength="200"'} placeholder="${esc(f.ph||'')}"></label>`;
     case 'area':return `<label class="fld wide"><span>${lab}</span><textarea name="${f.k}" maxlength="3000"></textarea></label>`;
     case 'sel':return `<label class="fld"><span>${lab}</span><select name="${f.k}"><option value="">اختر</option>${f.opts.map(o=>`<option>${esc(o)}</option>`).join('')}</select></label>`;
     case 'radio':return `<div class="fld wide"><span>${lab}</span><div class="radios">${f.opts.map(o=>`<label><input type="radio" name="${f.k}" value="${esc(o)}"> ${esc(o)}</label>`).join('')}</div></div>`;
@@ -260,8 +272,8 @@ function calcDyn(fm){
 function collect(fm,form){
   const v={};let err='';const el=n=>fm.elements.namedItem(n);
   for(const f of form.f){
-    if(f.t==='int'){const s=el(f.k).value.trim();if(s===''){if(f.req)err=err||`أدخل «${f.l}»`;v[f.k]=null}else{const n=+s;if(!Number.isInteger(n)||n<0)err=err||`«${f.l}» يجب أن يكون عدداً صحيحاً غير سالب`;v[f.k]=n}if(f.note)v[f.k+'Note']=el(f.k+'Note').value.trim()}
-    else if(f.t==='text'||f.t==='area'||f.t==='sel'){v[f.k]=el(f.k).value.trim();if(f.req&&!v[f.k])err=err||`أدخل «${f.l}»`}
+    if(f.t==='int'){const s=el(f.k).value.trim();if(s===''){if(f.req)err=err||`أدخل «${f.l}»`;v[f.k]=null}else{const n=+s;if(!(f.dec?Number.isFinite(n):Number.isInteger(n))||n<0)err=err||`«${f.l}» يجب أن يكون ${f.dec?'رقماً':'عدداً صحيحاً'} غير سالب`;v[f.k]=n}if(f.note)v[f.k+'Note']=el(f.k+'Note').value.trim()}
+    else if(f.t==='text'||f.t==='date'||f.t==='area'||f.t==='sel'){v[f.k]=el(f.k).value.trim();if(f.req&&!v[f.k])err=err||`أدخل «${f.l}»`}
     else if(f.t==='radio')v[f.k]=fm.querySelector(`[name="${f.k}"]:checked`)?.value||'';
     else if(f.t==='rate')v[f.k]=f.items.map((_,i)=>fm.querySelector(`[name="${f.k}.${i}"]:checked`)?.value||'');
     else if(f.t==='grid')v[f.k]=f.rows.map((r,i)=>{const o={};for(const c of f.cols){const s=el(`${f.k}.${i}.${c.k}`).value.trim();if(c.t==='int'){const n=s===''?0:+s;if(!Number.isInteger(n)||n<0)err=err||`قيمة غير صحيحة في «${rn(r)}»`;o[c.k]=n}else o[c.k]=s}return o});
@@ -274,7 +286,7 @@ function fill(fm,form,v){
   const el=n=>fm.elements.namedItem(n);
   for(const f of form.f){const x=v?.[f.k];
     if(f.t==='int'){el(f.k).value=x??'';if(f.note)el(f.k+'Note').value=v?.[f.k+'Note']||''}
-    else if(f.t==='text'||f.t==='area'||f.t==='sel')el(f.k).value=x||'';
+    else if(f.t==='text'||f.t==='date'||f.t==='area'||f.t==='sel')el(f.k).value=x||'';
     else if(f.t==='radio')fm.querySelectorAll(`[name="${f.k}"]`).forEach(r=>r.checked=r.value===x);
     else if(f.t==='rate')f.items.forEach((_,i)=>fm.querySelectorAll(`[name="${f.k}.${i}"]`).forEach(r=>r.checked=!!x&&r.value===x[i]));
     else if(f.t==='grid')f.rows.forEach((r,i)=>f.cols.forEach(c=>{el(`${f.k}.${i}.${c.k}`).value=x?.[i]?.[c.k]??(c.def==='ref'?r[1]:c.t==='int'?0:'')}));
@@ -315,6 +327,7 @@ function summarize(d,from,to){
 }
 function compliance(d,from,to){
   if(d.cad==='registry')return '—';
+  if(d.cad==='asneeded')return `${ofDept(d.id).filter(e=>e.date>=from&&e.date<=to).length} إضافة`;
   const days=new Set(ofDept(d.id).filter(e=>e.date>=from&&e.date<=to).map(e=>e.date));
   if(d.cad==='daily'){const n=diff(from,to)+1;return `${days.size} من ${n} يوم`}
   return `${days.size} تقرير`;
@@ -368,11 +381,11 @@ function viewHome(){
 }
 function fillHome(){
   const t=TODAY();$('#hDate').textContent=new Date().toLocaleDateString('ar-SA-u-ca-gregory-nu-latn',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
-  const tracked=DEPTS.filter(d=>d.cad!=='registry'),st=new Map(DEPTS.map(d=>[d.id,status(d)]));
+  const trk=DEPTS.filter(tracked),st=new Map(DEPTS.map(d=>[d.id,status(d)]));
   const todayE=S.entries.filter(e=>e.date===t);
-  const okN=tracked.filter(d=>st.get(d.id).ok).length,late=tracked.filter(d=>!st.get(d.id).ok);
+  const okN=trk.filter(d=>st.get(d.id).ok).length,late=trk.filter(d=>!st.get(d.id).ok);
   $('#s1').textContent=loaded?N(todayE.length):'—';$('#s1e').textContent=loaded?`من ${new Set(todayE.map(e=>e.dept)).size} إدارات`:'';
-  $('#s2').textContent=loaded?`${okN} / ${tracked.length}`:'—';
+  $('#s2').textContent=loaded?`${okN} / ${trk.length}`:'—';
   $('#s3').textContent=loaded?late.length:'—';$('#s3e').textContent=late.slice(0,3).map(d=>d.name).join('، ')+(late.length>3?'…':'');
   const open=openItems();$('#s4').textContent=loaded?open.length:'—';
   const pend=S.entries.filter(e=>(e.rev||'معلق')==='معلق');$('#dbN').textContent=loaded?N(S.entries.length):'—';$('#dbP').textContent=loaded?N(pend.length):'—';
@@ -581,14 +594,14 @@ function periodStats(d,a,b){
 const GSURL='https://docs.google.com/spreadsheets/d/1IbMPLM1APwGClAf5eQI_VVI3RlsaiCCQbdUs_M8aHqk/edit';
 const dataStamp=()=>S.entries.length+'|'+S.entries.reduce((m,e)=>[m,e.at||'',e.revAt||''].sort().pop(),'');
 function buildSummaries(){
-  const tracked=DEPTS.filter(d=>d.cad!=='registry');
+  const trk=DEPTS.filter(d=>d.cad!=='registry');
   const ents=[...S.entries].sort((a,b)=>a.date.localeCompare(b.date));
   if(!ents.length)return {weekly:[],monthly:[]};
   const first=ents[0].date,T=TODAY();
   const wk=[];let s0=addD(first,-((new Date(first+'T12:00:00').getDay()+1)%7));while(s0<=T){wk.push([s0,addD(s0,6)]);s0=addD(s0,7)}
-  const weekly=wk.flatMap(([a,b])=>tracked.map(d=>{const p=periodStats(d,a,b);return [a,b,d.code,d.name,p.n,p.notes.length,d.cad==='daily'?`${p.pct}٪ من الأيام`:p.n?'مرفوع':'لم يُرفع',p.sum,p.notes.slice(0,3).join(' | ')]}));
+  const weekly=wk.flatMap(([a,b])=>trk.map(d=>{const p=periodStats(d,a,b);return [a,b,d.code,d.name,p.n,p.notes.length,d.cad==='daily'?`${p.pct}٪ من الأيام`:p.n?'مرفوع':'لم يُرفع',p.sum,p.notes.slice(0,3).join(' | ')]}));
   const months=[];let m=first.slice(0,7);while(m<=T.slice(0,7)){months.push(m);const [y,mm]=m.split('-').map(Number);m=mm===12?`${y+1}-01`:`${y}-${String(mm+1).padStart(2,'0')}`}
-  const monthly=months.flatMap(mo=>{const a=mo+'-01',b=iso(new Date(+mo.slice(0,4),+mo.slice(5,7),0));return tracked.map(d=>{const p=periodStats(d,a,b);return ["'"+mo,d.code,d.name,p.n,p.total,p.notes.length,p.pct/100,p.sum,p.notes.slice(0,3).join(' | ')]})});
+  const monthly=months.flatMap(mo=>{const a=mo+'-01',b=iso(new Date(+mo.slice(0,4),+mo.slice(5,7),0));return trk.map(d=>{const p=periodStats(d,a,b);return ["'"+mo,d.code,d.name,p.n,p.total,p.notes.length,p.pct/100,p.sum,p.notes.slice(0,3).join(' | ')]})});
   return {weekly,monthly};
 }
 let rebuilding=false;
